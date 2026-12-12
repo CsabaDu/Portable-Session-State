@@ -105,13 +105,17 @@ portable-session-state/
   scripts/state.py
   scripts/archive.py
   scripts/compare.py
+  scripts/release.py
   references/state-format.md
   references/temporal.md
   references/compare.md
   references/standalone-prompt.md
+  tests/
+  release-manifest.json
 ```
 
 The icon uses Telekom magenta (#E20074) with a stylized robot and continuation arrow.
+`release-manifest.json` is generated in the release ZIP, not checked into the source tree.
 
 ## 10. Validation and release notes
 
@@ -124,6 +128,31 @@ python -m unittest discover -s tests -v
 ```
 
 This runs unit tests and the CLI end-to-end archive/validation/comparison chain. It does not replace live workspace testing with uploaded skill archives.
+
+### 10.1 Release and installation verification
+
+Release integrity is separate from the session-state archive checks in section 6. To build a release, first commit all intended changes and select the exact commit to release. From the repository directory:
+
+```sh
+commit=$(git rev-parse HEAD)
+release_dir=$(mktemp -d)
+git show "$commit:scripts/release.py" > "$release_dir/release.py"
+python -B "$release_dir/release.py" build --repository . --commit "$commit" --output "$release_dir/skill.zip"
+unzip -p "$release_dir/skill.zip" release-manifest.json > "$release_dir/release-manifest.json"
+```
+
+The ZIP contains every file in `git archive` for that commit, including tests and the verifier, plus the generated `release-manifest.json`. Git archive attributes such as `export-ignore` apply. Uncommitted and untracked files are not included. The manifest records the full Git commit, the version from `SKILL.md`, and each distributed file's SHA-256, category and executable bit. It cannot hash itself; the installed manifest is instead compared byte-for-byte with the separately supplied trusted copy. Publish the ZIP, manifest and verifier from the same commit using an authenticated release channel. The output ZIP must not already exist.
+
+To check an installed directory, use the trusted verifier and manifest from the release, **not** copies from the installation being checked:
+
+```sh
+python -B /trusted/release.py verify /path/to/installed/portable-session-state \
+  --manifest /trusted/release-manifest.json
+```
+
+Run this against the extracted skill directory, not the ZIP or a Git checkout. Preserve executable permissions when extracting; the check compares Unix executable bits. Every unexpected file or directory, including caches and hidden files, is reported. Python's `-B` avoids creating bytecode caches during verification. The report separates executable, documentation, test, metadata and visual asset differences. Instructions and reference documentation, tests, metadata, unexpected files, permission changes and non-regular files are treated as integrity/behavioral discrepancies. A missing visual asset or a changed, conservatively recognized passive SVG is reported separately as presentation-only; other changed visual formats, active or unrecognized SVG, and extra assets fail verification. This classification does not establish that a visual change is desirable.
+
+Exit status is `0` for a match or presentation-only differences, `1` for any integrity/behavioral discrepancy, and `2` for an invalid manifest or an operational error. Unreadable paths are reported as failures. SHA-256 comparisons do not authenticate the manifest, verifier or ZIP: obtain them through a trusted channel and independently authenticate the release/commit. An attacker who can replace both the installation and the trusted manifest can evade these checks.
 
 ## 11. Temporal Awareness (v1.2.0)
 
