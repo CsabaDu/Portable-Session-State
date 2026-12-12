@@ -123,6 +123,8 @@ Run the repository test suite with:
 python -m unittest discover -s tests -v
 ```
 
+This runs unit tests and the CLI end-to-end archive/validation/comparison chain. It does not replace live workspace testing with uploaded skill archives.
+
 ## 11. Temporal Awareness (v1.2.0)
 
 Merge by information validity, not upload or export order. Preserve historical facts, assumptions, hypotheses and conflicting observations with original timestamps and provenance. A newer unverified claim does not automatically replace an earlier verified fact. Later confirmation or refutation is a new linked record. The derived `current_state` identifies the best-supported state or flags uncertainty/conflict; historical records remain separate. Legacy schema 1.0 and v1.1.0 archives remain supported. Structural checks validate references, not semantic truth or source reliability. See `references/temporal.md`.
