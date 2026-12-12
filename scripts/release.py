@@ -44,6 +44,124 @@ def safe_path(name):
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
+def parse_yaml_subset(data):
+    """Parse the block mappings/lists and scalar values used by skill metadata."""
+    text = data.decode('utf-8')
+    tokens = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if '\t' in line:
+            raise ValueError(f'YAML line {number}: tabs are not supported')
+        quote = None
+        end = len(line)
+        i = 0
+        while i < len(line):
+            char = line[i]
+            if quote == "'":
+                if char == "'" and i + 1 < len(line) and line[i + 1] == "'":
+                    i += 2
+                    continue
+                if char == "'":
+                    quote = None
+            elif quote == '"':
+                if char == '\\':
+                    i += 2
+                    continue
+                if char == '"':
+                    quote = None
+            elif char in ("'", '"'):
+                quote = char
+            elif char == '#' and (i == 0 or line[i - 1].isspace()):
+                end = i
+                break
+            i += 1
+        content = line[:end]
+        if not content.strip():
+            continue
+        indent = len(content) - len(content.lstrip(' '))
+        tokens.append((indent, content[indent:].rstrip(), number))
+    if not tokens:
+        raise ValueError('Empty YAML document')
+
+    def scalar(value, number):
+        value = value.strip()
+        if not value:
+            raise ValueError(f'YAML line {number}: empty scalar')
+        if value[0] == '"':
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f'YAML line {number}: unsupported quoted scalar') from exc
+            if not isinstance(parsed, str):
+                raise ValueError(f'YAML line {number}: expected string')
+            return parsed
+        if value[0] == "'":
+            if len(value) < 2 or value[-1] != "'":
+                raise ValueError(f'YAML line {number}: unsupported quoted scalar')
+            return value[1:-1].replace("''", "'")
+        if value.lower() in ('true', 'false'):
+            return value.lower() == 'true'
+        if value.lower() in ('null', '~'):
+            return None
+        if re.fullmatch(r'-?(?:0|[1-9]\d*)', value):
+            return int(value)
+        if re.fullmatch(r'-?(?:0|[1-9]\d*)\.\d+', value):
+            return float(value)
+        if (value[0] in '&*!|>@`{}[],'
+                or re.search(r':\s', value)
+                or value.endswith(':')):
+            raise ValueError(f'YAML line {number}: unsupported scalar syntax')
+        return value
+
+    def parse_block(index, indent):
+        is_list = tokens[index][1] == '-' or tokens[index][1].startswith('- ')
+        result = [] if is_list else {}
+        while index < len(tokens) and tokens[index][0] == indent:
+            _, content, number = tokens[index]
+            if is_list:
+                if not (content == '-' or content.startswith('- ')):
+                    raise ValueError(f'YAML line {number}: mixed list and mapping')
+                value = content[1:].strip()
+                index += 1
+                if value:
+                    result.append(scalar(value, number))
+                elif index < len(tokens) and tokens[index][0] > indent:
+                    child, index = parse_block(index, tokens[index][0])
+                    result.append(child)
+                else:
+                    result.append(None)
+                continue
+            match = re.fullmatch(r'([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*)|[ \t]*)', content)
+            if not match:
+                raise ValueError(f'YAML line {number}: unsupported mapping entry')
+            key, value = match.groups()
+            if key in result:
+                raise ValueError(f'YAML line {number}: duplicate key {key!r}')
+            index += 1
+            if value:
+                result[key] = scalar(value, number)
+            elif index < len(tokens) and tokens[index][0] > indent:
+                result[key], index = parse_block(index, tokens[index][0])
+            else:
+                result[key] = None
+        if index < len(tokens) and tokens[index][0] > indent:
+            raise ValueError(f'YAML line {tokens[index][2]}: invalid indentation')
+        return result, index
+
+    parsed, index = parse_block(0, tokens[0][0])
+    if index != len(tokens) or not isinstance(parsed, dict):
+        raise ValueError('Unsupported YAML document structure')
+    return parsed
+
+
+def yaml_semantic_digest(name, data):
+    if pathlib.PurePosixPath(name).suffix.lower() not in {'.yaml', '.yml'}:
+        return None
+    try:
+        parsed = parse_yaml_subset(data)
+    except (UnicodeError, ValueError):
+        return None
+    canonical = json.dumps(parsed, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+    return digest(canonical.encode('utf-8'))
 
 def passive_visual(name, data):
     if pathlib.PurePosixPath(name).suffix.lower() != '.svg':
@@ -73,10 +191,9 @@ def passive_visual(name, data):
                 return False
     return True
 
-
 def entry(name, data, executable):
-    return {'sha256': digest(data), 'executable': executable, 'category': category(name)}
-
+    return {'sha256': digest(data), 'semantic_sha256': yaml_semantic_digest(name, data),
+            'executable': executable, 'category': category(name)}
 
 def validate_manifest(manifest):
     if not isinstance(manifest, dict) or set(manifest) != {'format_version', 'skill_version', 'git_commit', 'files'}:
@@ -92,6 +209,13 @@ def validate_manifest(manifest):
         raise ValueError('Invalid release manifest files')
     for name, info in files.items():
         if (not safe_path(name) or not isinstance(info, dict)
+                or set(info) != {'sha256', 'semantic_sha256', 'executable', 'category'}
+                or not isinstance(info['sha256'], str) or not HASH.fullmatch(info['sha256'])
+                or (info['semantic_sha256'] is not None
+                    and (not isinstance(info['semantic_sha256'], str)
+                         or not HASH.fullmatch(info['semantic_sha256'])))
+                or (pathlib.PurePosixPath(name).suffix.lower() not in {'.yaml', '.yml'}
+                    and info['semantic_sha256'] is not None)
                 or set(info) != {'sha256', 'executable', 'category'}
                 or not isinstance(info['sha256'], str) or not HASH.fullmatch(info['sha256'])
                 or type(info['executable']) is not bool or info['category'] != category(name)):
@@ -212,6 +336,11 @@ def verify(root, manifest_bytes):
             try:
                 data = (root / name).read_bytes()
                 if digest(data) != info['sha256']:
+                    message = 'content differs'
+                    if (info['semantic_sha256'] is not None
+                            and yaml_semantic_digest(name, data) == info['semantic_sha256']):
+                        message += ' (YAML semantics equivalent; strict byte-level integrity failure)'
+                    add(name, info['category'], message,
                     add(name, info['category'], 'content differs',
                         presentation and passive_visual(name, data))
             except OSError as exc:
