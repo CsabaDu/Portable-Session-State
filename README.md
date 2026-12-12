@@ -117,6 +117,12 @@ The icon uses Telekom magenta (#E20074) with a stylized robot and continuation a
 
 Version 1.1.0 adds default ZIP output, automatic extraction, manifest generation, SHA-256 verification and safe archive handling while retaining canonical schema 1.0, loose-file compatibility and DSK3 safeguards. The previous release reported successful archive round-trip, byte preservation, tampering, unsafe path, incomplete archive and package structure tests. Full live installation and long-session end-to-end testing have not been established. This documentation revision does not change the runtime implementation or version number.
 
+Run the repository test suite with:
+
+```text
+python -m unittest discover -s tests -v
+```
+
 ## 11. Temporal Awareness (v1.2.0)
 
 Merge by information validity, not upload or export order. Preserve historical facts, assumptions, hypotheses and conflicting observations with original timestamps and provenance. A newer unverified claim does not automatically replace an earlier verified fact. Later confirmation or refutation is a new linked record. The derived `current_state` identifies the best-supported state or flags uncertainty/conflict; historical records remain separate. Legacy schema 1.0 and v1.1.0 archives remain supported. Structural checks validate references, not semantic truth or source reliability. See `references/temporal.md`.
