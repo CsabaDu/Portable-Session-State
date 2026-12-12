@@ -44,7 +44,6 @@ def safe_path(name):
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-
 def parse_yaml_subset(data):
     """Parse the block mappings/lists and scalar values used by skill metadata."""
     text = data.decode('utf-8')
@@ -164,7 +163,6 @@ def yaml_semantic_digest(name, data):
     canonical = json.dumps(parsed, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
     return digest(canonical.encode('utf-8'))
 
-
 def passive_visual(name, data):
     if pathlib.PurePosixPath(name).suffix.lower() != '.svg':
         return False
@@ -193,11 +191,9 @@ def passive_visual(name, data):
                 return False
     return True
 
-
 def entry(name, data, executable):
     return {'sha256': digest(data), 'semantic_sha256': yaml_semantic_digest(name, data),
             'executable': executable, 'category': category(name)}
-
 
 def validate_manifest(manifest):
     if not isinstance(manifest, dict) or set(manifest) != {'format_version', 'skill_version', 'git_commit', 'files'}:
@@ -220,6 +216,8 @@ def validate_manifest(manifest):
                          or not HASH.fullmatch(info['semantic_sha256'])))
                 or (pathlib.PurePosixPath(name).suffix.lower() not in {'.yaml', '.yml'}
                     and info['semantic_sha256'] is not None)
+                or set(info) != {'sha256', 'executable', 'category'}
+                or not isinstance(info['sha256'], str) or not HASH.fullmatch(info['sha256'])
                 or type(info['executable']) is not bool or info['category'] != category(name)):
             raise ValueError(f'Invalid release manifest entry: {name!r}')
     for name in files:
@@ -343,6 +341,7 @@ def verify(root, manifest_bytes):
                             and yaml_semantic_digest(name, data) == info['semantic_sha256']):
                         message += ' (YAML semantics equivalent; strict byte-level integrity failure)'
                     add(name, info['category'], message,
+                    add(name, info['category'], 'content differs',
                         presentation and passive_visual(name, data))
             except OSError as exc:
                 add(name, info['category'], f'cannot read: {exc}')
