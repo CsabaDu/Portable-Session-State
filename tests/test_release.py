@@ -28,7 +28,20 @@ class ReleaseTests(unittest.TestCase):
         self.write('references/instructions.md', 'Instructions\n')
         self.write('scripts/run.py', 'print("ok")\n')
         self.write('tests/test_run.py', 'Test\n')
-        self.write('agents/openai.yaml', 'Metadata\n')
+        self.write('agents/openai.yaml',
+                   'interface:\n'
+                   '  display_name: Portable Session State\n'
+                   '  short_description: Capture, merge, compare, validate and resume context\n'
+                   '  icon_small: assets/icon.svg\n'
+                   '  icon_large: assets/icon.svg\n'
+                   "  brand_color: '#E20074'\n"
+                   'policy:\n'
+                   '  products:\n'
+                   '    - chatgpt\n'
+                   '    - codex\n'
+                   '    - api\n'
+                   '    - atlas\n'
+                   '  allow_implicit_invocation: true\n')
         self.write('assets/icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>\n')
         (self.repo / 'scripts/run.py').chmod(0o755)
         self.git('add', '.')
@@ -116,6 +129,44 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn('[visual asset] assets/icon.svg: content differs', result.stdout)
                 self.assertLess(result.stdout.index('assets/icon.svg'),
                                 result.stdout.index('Presentation-only differences:'))
+
+    def test_yaml_formatting_equivalence_is_reported_but_remains_strict_failure(self):
+        (self.install / 'agents/openai.yaml').write_text(
+            "policy:\n"
+            "  allow_implicit_invocation: true\n"
+            "  products:\n"
+            "    - chatgpt\n"
+            "    - codex\n"
+            "    - api\n"
+            "    - atlas\n"
+            "interface:\n"
+            "  brand_color: \"#E20074\"\n"
+            "  icon_large: 'assets/icon.svg'\n"
+            "  icon_small: assets/icon.svg\n"
+            "  short_description: 'Capture, merge, compare, validate and resume context'\n"
+            "  display_name: Portable Session State\n",
+            encoding='utf-8')
+        result = self.run_verify()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('agents/openai.yaml: content differs '
+                      '(YAML semantics equivalent; strict byte-level integrity failure)',
+                      result.stdout)
+        self.assertIn('Behavioral/integrity differences:', result.stdout)
+
+    def test_yaml_behavior_change_and_unsupported_syntax_are_not_equivalent(self):
+        path = self.install / 'agents/openai.yaml'
+        path.write_text(path.read_text(encoding='utf-8').replace('chatgpt', 'other'),
+                        encoding='utf-8')
+        result = self.run_verify()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('agents/openai.yaml: content differs', result.stdout)
+        self.assertNotIn('YAML semantics equivalent', result.stdout)
+
+        path.write_text('interface: &defaults\n  display_name: Portable Session State\n',
+                        encoding='utf-8')
+        result = self.run_verify()
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn('YAML semantics equivalent', result.stdout)
 
     @unittest.skipUnless(hasattr(os, 'symlink'), 'symlinks unavailable')
     def test_symlinks_and_executable_mode_are_not_presentation_only(self):
