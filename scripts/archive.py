@@ -15,7 +15,9 @@ def pair(files):
     d = json.loads(files[j].decode('utf-8')); validate(d)
     require(files[m].decode('utf-8').replace('\r\n','\n') == render(d), 'Markdown differs from canonical state')
     manifest = json.loads(files['manifest.json'])
-    require(manifest.get('skill_version') in ('1.1.0','1.2.0','1.3.0') and manifest == metadata(d,j,m,files,manifest['skill_version']), 'Manifest or SHA-256 mismatch')
+    version = manifest.get('skill_version') if isinstance(manifest, dict) else None
+    require(version in ('1.1.0','1.2.0','1.3.0'), 'Manifest or SHA-256 mismatch')
+    require(manifest == metadata(d,j,m,files,version), 'Manifest or SHA-256 mismatch')
     return d
 
 def metadata(d,j,m,files,version="1.3.0"):

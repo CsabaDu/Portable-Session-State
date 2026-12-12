@@ -91,6 +91,51 @@ class StateTests(unittest.TestCase):
         self.assertIn('## extra', md)
         self.assertIn('record-1', md)
 
+    def test_validate_accepts_temporal_fields_and_all_record_kinds(self):
+        d = sample_state()
+        kinds = 'evidence observation fact hypothesis finding decision assumption question task constraint artifact method'.split()
+        d['records'] = [
+            {'id': f'record-{i}', 'kind': kind,
+             'text': f'{kind} text', 'source_ids': ['source-1'] if kind == 'fact' else [],
+             'related_ids': [], 'date': '2026-12-12',
+             'epistemic_status': 'verified' if kind == 'fact' else 'reported'}
+            for i, kind in enumerate(kinds)
+        ]
+        d['current_state'] = [
+            {'entity_key': 'supported-topic', 'status': 'supported',
+             'record_ids': ['record-0'], 'rationale': 'Supported record.'},
+            {'entity_key': 'uncertain-topic', 'status': 'uncertain',
+             'record_ids': ['record-1'], 'rationale': 'Evidence is incomplete.'},
+            {'entity_key': 'conflict-topic', 'status': 'conflict',
+             'record_ids': ['record-2'], 'rationale': 'Sources disagree.'},
+        ]
+        self.assertEqual(state.validate(d), (1, 12))
+
+    def test_validate_previous_rejects_missing_historical_source_or_alias(self):
+        old = sample_state()
+        old['sources'].append({'id': 'source-old', 'locator': 'old.txt',
+                               'description': 'Older source'})
+        old['aliases'] = {'old-record': 'record-1'}
+
+        cases = []
+        d = sample_state('state-b', 2)
+        d['parents'] = ['state-a']
+        d['records'].append({'id': 'record-3', 'kind': 'task',
+                             'text': 'Preserve old record', 'source_ids': [],
+                             'related_ids': ['old-record']})
+        d['aliases'] = {'old-record': 'record-1'}
+        d['sources'] = list(old['sources'][:-1])
+        cases.append(d)
+
+        d = sample_state('state-b', 2)
+        d['parents'] = ['state-a']
+        d['aliases'] = {}
+        cases.append(d)
+
+        for d in cases:
+            with self.subTest(d=d), self.assertRaises(AssertionError):
+                state.validate(d, old)
+
 
 class CompareTests(unittest.TestCase):
     def test_diff_reports_only_modified_and_unchanged_records(self):
@@ -192,6 +237,54 @@ class ArchiveTests(unittest.TestCase):
                 target.writestr('manifest.json', '{}')
             with self.assertRaises(ValueError):
                 archive.inspect(z)
+
+    def test_markdown_mismatch_and_malformed_manifest_are_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            d = sample_state()
+            j = self.write_json(root, d)
+            md = root / 'State.md'
+            md.write_text(state.render(d), encoding='utf-8')
+            z = root / 'State.zip'
+            archive.pack(j, md, z)
+
+            mismatched = root / 'Mismatched.zip'
+            with zipfile.ZipFile(z) as source:
+                files = {info.filename: source.read(info.filename) for info in source.infolist()}
+            files['State.md'] += b'\nExtra Markdown'
+            with zipfile.ZipFile(mismatched, 'w') as target:
+                for name, content in files.items():
+                    target.writestr(name, content)
+            with self.assertRaises(ValueError):
+                archive.inspect(mismatched)
+
+            malformed = root / 'Malformed.zip'
+            files['State.md'] = state.render(d).encode('utf-8')
+            files['manifest.json'] = b'{}'
+            with zipfile.ZipFile(malformed, 'w') as target:
+                for name, content in files.items():
+                    target.writestr(name, content)
+            with self.assertRaises(ValueError):
+                archive.inspect(malformed)
+
+    def test_casefold_duplicate_and_directory_member_names_are_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            z = root / 'Members.zip'
+            with zipfile.ZipFile(z, 'w') as target:
+                target.writestr('State.json', '{}')
+                target.writestr('state.json', '{}')
+                target.writestr('manifest.json', '{}')
+            with self.assertRaises(ValueError):
+                archive.inspect(z)
+
+            d = root / 'Directory.zip'
+            with zipfile.ZipFile(d, 'w') as target:
+                target.writestr('State.json', '{}')
+                target.writestr('State.md/', b'')
+                target.writestr('manifest.json', '{}')
+            with self.assertRaises(ValueError):
+                archive.inspect(d)
 
 
 if __name__ == '__main__':
