@@ -1,0 +1,5 @@
+## Visual Studio files
+.vs/
+*.user
+bin/
+obj/
