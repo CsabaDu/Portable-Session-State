@@ -287,5 +287,37 @@ class ArchiveTests(unittest.TestCase):
                 archive.inspect(d)
 
 
+
+class PatchRegressionTests(unittest.TestCase):
+    def test_bad_parent_lists(self):
+        for parents in [['state-a'], ['p','p'], [' ']]:
+            with self.subTest(parents=parents), self.assertRaises(AssertionError):
+                state.validate(dict(sample_state(), parents=parents))
+
+    def test_empty_parent_object_fails(self):
+        with self.assertRaises((AssertionError, KeyError)):
+            state.validate(sample_state(), {})
+
+    def test_optimized_python_still_validates(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as folder:
+            p = pathlib.Path(folder)/'bad.json'
+            p.write_text(json.dumps(dict(sample_state(), revision=0)), encoding='utf8')
+            result = subprocess.run([sys.executable,'-O',str(ROOT/'scripts/state.py'),'validate',str(p)],capture_output=True)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(b'AssertionError',result.stderr)
+
+    def test_archive_version_matrix(self):
+        d = sample_state()
+        files = {'s.json':json.dumps(d).encode(), 's.md':state.render(d).encode()}
+        self.assertEqual(archive.metadata(d,'s.json','s.md',files)['skill_version'],'1.3.1')
+        for version in ('1.1.0','1.2.0','1.3.0','1.3.1','9.0.0'):
+            files['manifest.json']=json.dumps(archive.metadata(d,'s.json','s.md',files,version)).encode()
+            if version=='9.0.0':
+                with self.assertRaises(ValueError):
+                    archive.pair(files)
+            else:
+                self.assertEqual(archive.pair(files),d)
+
 if __name__ == '__main__':
     unittest.main()
