@@ -2,6 +2,8 @@
 
 **Version 1.3.1 | Aggregate · Preserve · Continue**
 
+[Quick start](#2-quick-start) · [QA](#qa) · [Release verification](#101-release-and-installation-verification) · [Update](#13-incremental-update)
+
 ## 1. Purpose
 
 Portable Session State captures the continuation-relevant knowledge and analytical state of a conversation, rather than merely summarizing documents. It enables work to resume in a new conversation without unnecessarily repeating completed analysis. It is domain-independent and can complement other analytical skills.
@@ -28,7 +30,7 @@ The installable `skill.zip` and the exported session-state ZIP are different art
 
 ### 3.1 Operation behavior matrix
 
-In v1.3.0, `Validate` and `Compare` are read-only operations. It is distinct from restoring the state as the active working context.
+`Validate` and `Compare` inspect their inputs without activating them or creating a new checkpoint.
 
 | Operation | Reads the state | Integrates it into the active context | Generates a new ZIP |
 | --- | --- | --- | --- |
@@ -36,14 +38,14 @@ In v1.3.0, `Validate` and `Compare` are read-only operations. It is distinct fro
 | `Compare` | Yes | No | No |
 | `Continue` | Yes | Yes | If changed |
 | `Merge` | Yes | Yes | Yes |
-| `Update` | Yes | Yes | Yes |
+| `Update` | Yes | Yes | Only for material changes |
 | `Capture` | Current context | Already active | Yes |
 
 ### 3.2 Active context and export
 
 Use `Validate` to inspect a state without adopting it as the working context or exporting a replacement. Use `Continue` to restore it, `Merge` to combine independent contexts, and `Update` to checkpoint incremental progress against a prior state. Active context means the consolidated information is used for subsequent tasks while accessible in the conversation; it does not rewrite previous messages or modify persistent account memory. Validation itself may expose information in the conversation, but does not intentionally activate it as the working state.
 
-Attach prior state and any relevant new documents for Merge, Continue or Validate. For Update in the same conversation, an explicit attachment is optional if a unique valid prior checkpoint is accessible. The skill selects the mode automatically and asks for clarification only when scope is materially ambiguous. To request loose files instead of ZIP, add `Return separate JSON and Markdown files.` The matrix describes default output behavior; live context activation has not been independently end-to-end tested. Compare is a dedicated read-only mode in v1.3.0.
+Attach prior state and any relevant new documents for Merge, Continue or Validate. For Update in the same conversation, an explicit attachment is optional if a unique valid prior checkpoint is accessible. The skill selects the mode automatically and asks for clarification only when scope is materially ambiguous. To request loose files instead of ZIP, add `Return separate JSON and Markdown files.` See [QA](#qa) for tested behavior and coverage limits.
 
 ## 4. Workflow and context preservation
 
@@ -105,6 +107,9 @@ portable-session-state/
   scripts/state.py
   scripts/archive.py
   scripts/compare.py
+  scripts/release.py
+  tests/
+  release-manifest.json  (generated during the release build)
   references/state-format.md
   references/temporal.md
   references/compare.md
@@ -113,17 +118,42 @@ portable-session-state/
 
 The icon uses Telekom magenta (#E20074) with a stylized robot and continuation arrow.
 
-## 10. Validation and release notes
+## 10. Version 1.3.1
 
-Version 1.1.0 adds default ZIP output, automatic extraction, manifest generation, SHA-256 verification and safe archive handling while retaining canonical schema 1.0, loose-file compatibility and DSK3 safeguards. The previous release reported successful archive round-trip, byte preservation, tampering, unsafe path, incomplete archive and package structure tests. Full live installation and long-session end-to-end testing have not been established. Version 1.3.1 adds explicit Update orchestration and archive manifest version support; schema and archive format remain unchanged.
+`Update` can reuse a verified checkpoint in the same conversation. It follows parent links, asks which branch to use when the history diverges, and preserves the existing revision when nothing material changed. In a new conversation, supply the checkpoint explicitly or authorize access to it.
 
-Run the repository test suite with:
+State validation stays active under Python optimization. It rejects blank, duplicate and self-referencing parent IDs. The state schema and archive format remain at 1.0. The archive verifier accepts manifests from 1.1.0, 1.2.0, 1.3.0 and 1.3.1.
 
-```text
-python -m unittest discover -s tests -v
+### QA
+
+Run both commands from the repository root with Python 3 and Git available.
+
+```sh
+python -B -m unittest discover -s tests -v
+python -B -O -m unittest discover -s tests -v
 ```
 
-This runs unit tests and the CLI end-to-end archive/validation/comparison chain. It does not replace live workspace testing with uploaded skill archives.
+| Automated check | 1.3.1 candidate result |
+| --- | --- |
+| Standard Python 3.12.16 | 32/32 passed |
+| Optimized Python 3.12.16 | 32/32 passed |
+
+These are two runs of the same 32 tests. They cover state validation, archive integrity, CLI round trips, comparison and release verification. The four added regressions cover parent IDs, empty parent objects, optimized validation and manifest compatibility. On the [earlier main snapshot](https://github.com/CsabaDu/Portable-Session-State/commit/0aa49a43f1d8d5db3cf160d9505f0e0e84fbf6aa), eight of 28 tests failed under `-O` because Python skipped assertion-based checks.
+
+**Behavioral checks.** All eight scenarios passed on the installed 1.3.1 RC1 using synthetic data. The candidate uses the same skill instructions and Python scripts. The GitHub icon and agent configuration differ from that installation.
+
+| ID | Scenario | Observed outcome |
+| --- | --- | --- |
+| LB01 | Capture | Preserved an open question and a date with no year. |
+| LB02 | Update in a later message | Recorded the answer without another upload and retained the question. |
+| LB03 | Update without changes | Reused revision 2. Both ZIP hashes stayed unchanged. |
+| LB04 | Misleading names and timestamps | Selected the latest descendant by parent links. |
+| LB05 | Divergent branches | Requested a branch choice before writing a checkpoint. |
+| LB06 | Validate and Compare | Reported a direct parent and one added decision. Input hashes stayed unchanged. |
+| LB07 | Continue in a fresh context | Identified the effective decision and its source. |
+| LB08 | Merge conflicting decisions | Retained both parents and marked the conflict unresolved. |
+
+The behavioral runs used isolated model contexts with a shared filesystem and an explicit skill location. They did not exercise automatic skill discovery in the ChatGPT interface, installation through that interface or long-session recovery. Structural checks alone cannot establish semantic completeness.
 
 ### 10.1 Release and installation verification
 
@@ -160,7 +190,7 @@ Attach two state ZIPs and invoke `@Portable Session State Compare`. Both inputs 
 
 The report covers metadata, scope, record counts, unchanged and modified IDs, records only in either state, aliases, provenance, decisions, hypotheses, current state, temporal conflicts and possible historical loss. Missing records are not automatically deletions. Exact structural differences are computed by `scripts/compare.py`; semantic equivalence, source reliability and temporal interpretation require model assessment. No state is activated or exported. A standalone report may be requested. Existing schema 1.0 and archive versions remain supported. See `references/compare.md`.
 
-Live end-to-end comparison remains to be tested.
+See [LB06](#qa) for the read-only comparison check.
 
 ## 13. Incremental Update
 
@@ -176,4 +206,4 @@ python scripts/archive.py verify state.zip
 python scripts/archive.py unpack state.zip new-directory
 python scripts/compare.py A.json B.json
 ```
-Repeat `--previous` for multiple parents. Compare reports exact direct-parent flags, changed metadata keys and field-level differences for records, sources, aliases and current_state. Validation checks historical ID retention, not immutable historical content, ISO timestamp syntax or semantic truth. Update selection and semantic reconciliation are model-orchestrated, not standalone CLI commands. Live automatic checkpoint discovery has not been independently tested.
+Repeat `--previous` for multiple parents. Compare reports exact direct-parent flags, changed metadata keys and field-level differences for records, sources, aliases and current_state. Validation checks historical ID retention, not immutable historical content, ISO timestamp syntax or semantic truth. Update selection and semantic reconciliation are model-orchestrated, not standalone CLI commands. See [LB02–LB05](#qa) for checkpoint selection coverage.

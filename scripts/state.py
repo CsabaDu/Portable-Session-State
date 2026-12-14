@@ -4,45 +4,71 @@ def load(p):
     return json.loads(pathlib.Path(p).read_text(encoding='utf-8'))
 
 def validate(d, old=None):
-    assert isinstance(d, dict) and d['schema_version']=='1.0', 'Unsupported schema'
+    if not (isinstance(d, dict) and d['schema_version'] == '1.0'):
+        raise AssertionError('Unsupported schema')
     for k in ('state_id','scope','language','continuation_brief'):
-        assert isinstance(d[k],str) and d[k].strip(), k
-    assert type(d['revision']) is int and d['revision']>0
+        if not (isinstance(d[k], str) and d[k].strip()):
+            raise AssertionError(k)
+    if not (type(d['revision']) is int and d['revision'] > 0):
+        raise AssertionError('Invalid state structure')
     for k in ('parents','gaps','changes'):
-        assert isinstance(d[k],list) and all(isinstance(x,str) for x in d[k]), k
+        if not (isinstance(d[k], list) and all((isinstance(x, str) for x in d[k]))):
+            raise AssertionError(k)
+    parents = d['parents']
+    if d['state_id'] in parents or len(set(parents)) != len(parents) or any(not x.strip() for x in parents):
+        raise AssertionError('Invalid parent IDs')
     for k in ('sources','records'):
-        assert isinstance(d[k],list)
+        if not (isinstance(d[k], list)):
+            raise AssertionError('Invalid state structure')
     s={x['id'] for x in d['sources']}; r={x['id'] for x in d['records']}
-    assert len(s)==len(d['sources']) and len(r)==len(d['records']) and not s&r, 'Duplicate IDs'
+    if not (len(s) == len(d['sources']) and len(r) == len(d['records']) and (not s & r)):
+        raise AssertionError('Duplicate IDs')
     for x in d['sources']:
-        assert all(isinstance(x[k],str) and x[k].strip() for k in ('id','locator','description'))
-    a=d['aliases']; assert isinstance(a,dict) and not set(a)&(r|s) and set(a.values())<=r
+        if not (all((isinstance(x[k], str) and x[k].strip() for k in ('id', 'locator', 'description')))):
+            raise AssertionError('Invalid state structure')
+    a = d['aliases']
+    if not (isinstance(a, dict) and not set(a) & (r | s) and set(a.values()) <= r):
+        raise AssertionError('Invalid aliases')
     kinds='evidence observation fact hypothesis finding decision assumption question task constraint artifact method'.split()
     for x in d['records']:
-        assert all(isinstance(x[k],str) and x[k].strip() for k in ('id','text','kind')) and x['kind'] in kinds
+        if not (all((isinstance(x[k], str) and x[k].strip() for k in ('id', 'text', 'kind'))) and x['kind'] in kinds):
+            raise AssertionError('Invalid state structure')
         for k, allowed in [('source_ids',s),('related_ids',r|set(a))]:
-            assert isinstance(x[k],list) and set(x[k])<=allowed, (x['id'],k)
-        assert x['kind']!='fact' or x['source_ids'], 'Fact lacks source'
+            if not (isinstance(x[k], list) and set(x[k]) <= allowed):
+                raise AssertionError((x['id'], k))
+        if not (x['kind'] != 'fact' or x['source_ids']):
+            raise AssertionError('Fact lacks source')
     for x in d['records']:
         if 'supersedes' in x:
-            assert isinstance(x['supersedes'],list) and set(x['supersedes']) <= (r|set(a)) and x['id'] not in x['supersedes'], 'Invalid supersedes'
+            if not (isinstance(x['supersedes'], list) and set(x['supersedes']) <= r | set(a) and (x['id'] not in x['supersedes'])):
+                raise AssertionError('Invalid supersedes')
         if 'epistemic_status' in x:
-            assert x['epistemic_status'] in ('verified','reported','hypothesis','assumption','analytical','unknown')
+            if not (x['epistemic_status'] in ('verified', 'reported', 'hypothesis', 'assumption', 'analytical', 'unknown')):
+                raise AssertionError('Invalid state structure')
     if 'current_state' in d:
-        assert isinstance(d['current_state'],list)
+        if not (isinstance(d['current_state'], list)):
+            raise AssertionError('Invalid state structure')
         keys=set()
         for x in d['current_state']:
-            assert isinstance(x['entity_key'],str) and x['entity_key'] and x['entity_key'] not in keys
+            if not (isinstance(x['entity_key'], str) and x['entity_key'] and (x['entity_key'] not in keys)):
+                raise AssertionError('Invalid state structure')
             keys.add(x['entity_key'])
-            assert x['status'] in ('supported','uncertain','conflict')
-            assert isinstance(x['record_ids'],list) and x['record_ids'] and set(x['record_ids']) <= r
-            assert isinstance(x['rationale'],str) and x['rationale'].strip()
-    if old:
+            if not (x['status'] in ('supported', 'uncertain', 'conflict')):
+                raise AssertionError('Invalid state structure')
+            if not (isinstance(x['record_ids'], list) and x['record_ids'] and (set(x['record_ids']) <= r)):
+                raise AssertionError('Invalid state structure')
+            if not (isinstance(x['rationale'], str) and x['rationale'].strip()):
+                raise AssertionError('Invalid state structure')
+    if old is not None:
         validate(old)
-        assert old['state_id'] in d['parents'] and d['state_id']!=old['state_id'] and d['revision']>old['revision']
-        assert {x['id'] for x in old['records']}<=r|set(a), 'Historical IDs missing'
-        assert {x['id'] for x in old['sources']}<=s, 'Historical sources missing'
-        assert set(old['aliases'])<=set(a), 'Historical aliases missing'
+        if not (old['state_id'] in d['parents'] and d['state_id'] != old['state_id'] and (d['revision'] > old['revision'])):
+            raise AssertionError('Invalid state structure')
+        if not ({x['id'] for x in old['records']} <= r | set(a)):
+            raise AssertionError('Historical IDs missing')
+        if not ({x['id'] for x in old['sources']} <= s):
+            raise AssertionError('Historical sources missing')
+        if not (set(old['aliases']) <= set(a)):
+            raise AssertionError('Historical aliases missing')
     return len(s),len(r)
 
 def render(d):

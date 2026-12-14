@@ -240,7 +240,7 @@ def build(repository, revision, output):
     if not COMMIT.fullmatch(commit):
         raise ValueError('Git returned an invalid commit identifier')
     archive = subprocess.run(
-        ['git', '-C', str(repository), 'archive', '--format=tar', commit],
+        ['git', '-C', str(repository), 'archive', '--format=tar', commit, '--', '.'],
         check=True, capture_output=True).stdout
     files = {}
     with tarfile.open(fileobj=io.BytesIO(archive), mode='r:') as source:
@@ -268,7 +268,7 @@ def build(repository, revision, output):
             info.external_attr = (stat.S_IFREG | (0o755 if executable else 0o644)) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             target.writestr(info, data)
-        target.writestr(MANIFEST, manifest_bytes)
+        target.writestr(zipfile.ZipInfo(MANIFEST), manifest_bytes)
     return manifest
 
 
