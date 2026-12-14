@@ -1,13 +1,6 @@
 interface:
-  display_name: Portable Session State
-  short_description: Capture, merge, compare, validate and resume context
-  icon_small: assets/icon.svg
-  icon_large: assets/icon.svg
-  brand_color: '#E20074'
-policy:
-  products:
-    - chatgpt
-    - codex
-    - api
-    - atlas
-  allow_implicit_invocation: true
+  display_name: "Portable Session State"
+  short_description: "Capture, update, merge, compare, validate and resume context"
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
+  brand_color: "#E20074"
