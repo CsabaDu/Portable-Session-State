@@ -1,6 +1,6 @@
 # Portable Session State
 
-**Version 1.3.0 | Aggregate · Preserve · Continue**
+**Version 1.3.1 | Aggregate · Preserve · Continue**
 
 ## 1. Purpose
 
@@ -22,7 +22,7 @@ The installable `skill.zip` and the exported session-state ZIP are different art
 | Capture | `@Portable Session State Capture this session as PI31_SP1.` | New portable state from the current context |
 | Continue | `@Portable Session State Continue.` | Restore context and perform the requested next task; export a new state if changed |
 | Merge | `@Portable Session State Merge.` | Integrate imported states with the current context and export a consolidated state |
-| Update | `@Portable Session State Update.` | Incrementally update the prior state with new relevant context and export the result |
+| Update | `@Portable Session State Update.` | Incrementally update the prior state with new relevant context; export if changed |
 | Validate | `@Portable Session State Validate.` | Read-only integrity and validation report |
 | Compare | `@Portable Session State Compare.` | Read-only comparison of two states |
 
@@ -43,7 +43,7 @@ In v1.3.0, `Validate` and `Compare` are read-only operations. It is distinct fro
 
 Use `Validate` to inspect a state without adopting it as the working context or exporting a replacement. Use `Continue` to restore it, `Merge` to combine independent contexts, and `Update` to checkpoint incremental progress against a prior state. Active context means the consolidated information is used for subsequent tasks while accessible in the conversation; it does not rewrite previous messages or modify persistent account memory. Validation itself may expose information in the conversation, but does not intentionally activate it as the working state.
 
-Attach prior state and any relevant new documents for Merge, Update, Continue or Validate. The skill selects the mode automatically and asks for clarification only when scope is materially ambiguous. To request loose files instead of ZIP, add `Return separate JSON and Markdown files.` The matrix describes default output behavior; live context activation has not been independently end-to-end tested. Compare is a dedicated read-only mode in v1.3.0.
+Attach prior state and any relevant new documents for Merge, Continue or Validate. For Update in the same conversation, an explicit attachment is optional if a unique valid prior checkpoint is accessible. The skill selects the mode automatically and asks for clarification only when scope is materially ambiguous. To request loose files instead of ZIP, add `Return separate JSON and Markdown files.` The matrix describes default output behavior; live context activation has not been independently end-to-end tested. Compare is a dedicated read-only mode in v1.3.0.
 
 ## 4. Workflow and context preservation
 
@@ -70,7 +70,7 @@ PI31_SP1.zip
 | --- | --- |
 | State JSON | Canonical structured state; schema version 1.0 |
 | Markdown | Human-readable companion generated from the canonical JSON |
-| Manifest | Archive version 1.0, skill version 1.3.0, schema version, state ID, revision, byte sizes and SHA-256 hashes of both payload files |
+| Manifest | Archive version 1.0, skill version 1.3.1, schema version, state ID, revision, byte sizes and SHA-256 hashes of both payload files |
 
 Use matching safe ASCII base names. The skill reports any required renaming. Original inputs are never overwritten. Changed states receive a new state ID and revision with parent references. Legacy loose JSON and Markdown inputs remain supported; foreign schemas require explicit mapping and disclosure of incompatibilities. The Markdown companion is not a second independent source.
 
@@ -105,21 +105,17 @@ portable-session-state/
   scripts/state.py
   scripts/archive.py
   scripts/compare.py
-  scripts/release.py
   references/state-format.md
   references/temporal.md
   references/compare.md
   references/standalone-prompt.md
-  tests/
-  release-manifest.json
 ```
 
 The icon uses Telekom magenta (#E20074) with a stylized robot and continuation arrow.
-`release-manifest.json` is generated in the release ZIP, not checked into the source tree.
 
 ## 10. Validation and release notes
 
-Version 1.1.0 adds default ZIP output, automatic extraction, manifest generation, SHA-256 verification and safe archive handling while retaining canonical schema 1.0, loose-file compatibility and DSK3 safeguards. The previous release reported successful archive round-trip, byte preservation, tampering, unsafe path, incomplete archive and package structure tests. Full live installation and long-session end-to-end testing have not been established. This documentation revision does not change the runtime implementation or version number.
+Version 1.1.0 adds default ZIP output, automatic extraction, manifest generation, SHA-256 verification and safe archive handling while retaining canonical schema 1.0, loose-file compatibility and DSK3 safeguards. The previous release reported successful archive round-trip, byte preservation, tampering, unsafe path, incomplete archive and package structure tests. Full live installation and long-session end-to-end testing have not been established. Version 1.3.1 adds explicit Update orchestration and archive manifest version support; schema and archive format remain unchanged.
 
 Run the repository test suite with:
 
@@ -165,3 +161,19 @@ Attach two state ZIPs and invoke `@Portable Session State Compare`. Both inputs 
 The report covers metadata, scope, record counts, unchanged and modified IDs, records only in either state, aliases, provenance, decisions, hypotheses, current state, temporal conflicts and possible historical loss. Missing records are not automatically deletions. Exact structural differences are computed by `scripts/compare.py`; semantic equivalence, source reliability and temporal interpretation require model assessment. No state is activated or exported. A standalone report may be requested. Existing schema 1.0 and archive versions remain supported. See `references/compare.md`.
 
 Live end-to-end comparison remains to be tested.
+
+## 13. Incremental Update
+
+Use `@Portable Session State Update` after a previous Capture, Merge, Continue or Update in the same conversation. The skill discovers accessible checkpoints, verifies the baseline, and selects a unique latest descendant by lineage. Explicit baseline selection takes precedence. Ambiguous, invalid or unavailable baselines require clarification; no silent Capture or rollback. With material changes, a new ID, revision and parent link are generated; without changes the verified baseline is reused. Historical content and provenance are reviewed manually in addition to structural parent validation.
+
+### Local CLI reference
+
+```text
+python scripts/state.py validate state.json --previous parent.json
+python scripts/state.py render state.json state.md
+python scripts/archive.py pack state.json state.md state.zip
+python scripts/archive.py verify state.zip
+python scripts/archive.py unpack state.zip new-directory
+python scripts/compare.py A.json B.json
+```
+Repeat `--previous` for multiple parents. Compare reports exact direct-parent flags, changed metadata keys and field-level differences for records, sources, aliases and current_state. Validation checks historical ID retention, not immutable historical content, ISO timestamp syntax or semantic truth. Update selection and semantic reconciliation are model-orchestrated, not standalone CLI commands. Live automatic checkpoint discovery has not been independently tested.
