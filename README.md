@@ -117,6 +117,39 @@ The icon uses Telekom magenta (#E20074) with a stylized robot and continuation a
 
 Version 1.1.0 adds default ZIP output, automatic extraction, manifest generation, SHA-256 verification and safe archive handling while retaining canonical schema 1.0, loose-file compatibility and DSK3 safeguards. The previous release reported successful archive round-trip, byte preservation, tampering, unsafe path, incomplete archive and package structure tests. Full live installation and long-session end-to-end testing have not been established. Version 1.3.1 adds explicit Update orchestration and archive manifest version support; schema and archive format remain unchanged.
 
+Run the repository test suite with:
+
+```text
+python -m unittest discover -s tests -v
+```
+
+This runs unit tests and the CLI end-to-end archive/validation/comparison chain. It does not replace live workspace testing with uploaded skill archives.
+
+### 10.1 Release and installation verification
+
+Release integrity is separate from the session-state archive checks in section 6. To build a release, first commit all intended changes and select the exact commit to release. From the repository directory:
+
+```sh
+commit=$(git rev-parse HEAD)
+release_dir=$(mktemp -d)
+git show "$commit:scripts/release.py" > "$release_dir/release.py"
+python -B "$release_dir/release.py" build --repository . --commit "$commit" --output "$release_dir/skill.zip"
+unzip -p "$release_dir/skill.zip" release-manifest.json > "$release_dir/release-manifest.json"
+```
+
+The ZIP contains every file in `git archive` for that commit, including tests and the verifier, plus the generated `release-manifest.json`. Git archive attributes such as `export-ignore` apply. Uncommitted and untracked files are not included. The manifest records the full Git commit, the version from `SKILL.md`, and each distributed file's SHA-256, category and executable bit. It cannot hash itself; the installed manifest is instead compared byte-for-byte with the separately supplied trusted copy. Publish the ZIP, manifest and verifier from the same commit using an authenticated release channel. The output ZIP must not already exist.
+
+To check an installed directory, use the trusted verifier and manifest from the release, **not** copies from the installation being checked:
+
+```sh
+python -B /trusted/release.py verify /path/to/installed/portable-session-state \
+  --manifest /trusted/release-manifest.json
+```
+
+Run this against the extracted skill directory, not the ZIP or a Git checkout. Preserve executable permissions when extracting; the check compares Unix executable bits. Every unexpected file or directory, including caches and hidden files, is reported. Python's `-B` avoids creating bytecode caches during verification. The report separates executable, documentation, test, metadata and visual asset differences. Instructions and reference documentation, tests, metadata, unexpected files, permission changes and non-regular files are treated as integrity/behavioral discrepancies. For YAML files using the verifier's supported block-mapping/list and scalar subset, it additionally reports when changed bytes parse to the same semantic value as the release. Semantic equivalence is informational only: the byte-level difference still fails strict verification. Unsupported YAML syntax is never claimed equivalent. A missing visual asset or a changed, conservatively recognized passive SVG is reported separately as presentation-only; other changed visual formats, active or unrecognized SVG, and extra assets fail verification. This classification does not establish that a visual change is desirable.
+
+Exit status is `0` for a match or presentation-only differences, `1` for any integrity/behavioral discrepancy, and `2` for an invalid manifest or an operational error. Unreadable paths are reported as failures. SHA-256 comparisons do not authenticate the manifest, verifier or ZIP: obtain them through a trusted channel and independently authenticate the release/commit. An attacker who can replace both the installation and the trusted manifest can evade these checks.
+
 ## 11. Temporal Awareness (v1.2.0)
 
 Merge by information validity, not upload or export order. Preserve historical facts, assumptions, hypotheses and conflicting observations with original timestamps and provenance. A newer unverified claim does not automatically replace an earlier verified fact. Later confirmation or refutation is a new linked record. The derived `current_state` identifies the best-supported state or flags uncertainty/conflict; historical records remain separate. Legacy schema 1.0 and v1.1.0 archives remain supported. Structural checks validate references, not semantic truth or source reliability. See `references/temporal.md`.
