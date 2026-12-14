@@ -44,7 +44,6 @@ def safe_path(name):
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-
 def parse_yaml_subset(data):
     """Parse the block mappings/lists and scalar values used by skill metadata."""
     text = data.decode('utf-8')
@@ -164,7 +163,6 @@ def yaml_semantic_digest(name, data):
     canonical = json.dumps(parsed, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
     return digest(canonical.encode('utf-8'))
 
-
 def passive_visual(name, data):
     if pathlib.PurePosixPath(name).suffix.lower() != '.svg':
         return False
@@ -193,11 +191,9 @@ def passive_visual(name, data):
                 return False
     return True
 
-
 def entry(name, data, executable):
     return {'sha256': digest(data), 'semantic_sha256': yaml_semantic_digest(name, data),
             'executable': executable, 'category': category(name)}
-
 
 def validate_manifest(manifest):
     if not isinstance(manifest, dict) or set(manifest) != {'format_version', 'skill_version', 'git_commit', 'files'}:

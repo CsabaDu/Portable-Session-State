@@ -167,7 +167,6 @@ class ReleaseTests(unittest.TestCase):
         result = self.run_verify()
         self.assertEqual(result.returncode, 1)
         self.assertNotIn('YAML semantics equivalent', result.stdout)
-
     @unittest.skipUnless(hasattr(os, 'symlink'), 'symlinks unavailable')
     def test_symlinks_and_executable_mode_are_not_presentation_only(self):
         (self.install / 'assets/icon.svg').unlink()
